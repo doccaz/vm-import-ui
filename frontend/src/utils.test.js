@@ -1,7 +1,7 @@
 // frontend/src/utils.test.js
 import fs from 'fs';
 import path from 'path';
-import { formatBytes, formatDate, formatDuration, slugify, buildVmicPlan, extractVms, vmImportNameError } from './utils';
+import { formatBytes, formatDate, formatDuration, slugify, buildVmicPlan, extractVms, vmImportNameError, destinationVmName } from './utils';
 
 describe('formatBytes', () => {
     test('returns "0 Bytes" for 0', () => {
@@ -144,6 +144,32 @@ describe('vmImportNameError', () => {
     test('returns null for empty/undefined (nothing to validate yet)', () => {
         expect(vmImportNameError('')).toBeNull();
         expect(vmImportNameError(undefined)).toBeNull();
+    });
+});
+
+describe('destinationVmName', () => {
+    test('OVA source uses the typed name, lowercased', () => {
+        expect(destinationVmName({ engine: 'vmic', sourceType: 'ova', ovaVmName: 'My-OVA', selectedVm: null })).toBe('my-ova');
+    });
+
+    test('OVA source ignores a VM left over from a vCenter selection', () => {
+        expect(destinationVmName({ engine: 'vmic', sourceType: 'ova', ovaVmName: 'my-ova', selectedVm: { name: 'other' } })).toBe('my-ova');
+    });
+
+    test('vCenter source uses the selected VM name, lowercased', () => {
+        expect(destinationVmName({ engine: 'vmic', sourceType: 'vmware', selectedVm: { name: 'WEB-01' } })).toBe('web-01');
+    });
+
+    test('Forklift prefers the target name and falls back to the source name', () => {
+        const selectedVm = { name: 'web-01' };
+        expect(destinationVmName({ engine: 'forklift', sourceType: 'vmware', selectedVm, forkliftTargetName: 'custom' })).toBe('custom');
+        expect(destinationVmName({ engine: 'forklift', sourceType: 'vmware', selectedVm, forkliftTargetName: '' })).toBe('web-01');
+    });
+
+    test('returns an empty string when nothing is selected', () => {
+        expect(destinationVmName({ engine: 'vmic', sourceType: 'vmware', selectedVm: null })).toBe('');
+        expect(destinationVmName({ engine: 'forklift', sourceType: 'vmware', selectedVm: null, forkliftTargetName: '' })).toBe('');
+        expect(destinationVmName({ engine: 'vmic', sourceType: 'ova', ovaVmName: '' })).toBe('');
     });
 });
 
