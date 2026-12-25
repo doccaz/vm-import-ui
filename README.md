@@ -356,7 +356,19 @@ cd frontend && npx react-scripts test --watchAll=false
 
 ---
 
-## Latest Release (v1.10.0)
+## Latest Release (v1.10.1)
+
+**The plan wizard no longer goes blank when an OVA import reuses the name of an existing VM.**
+
+- Choosing a namespace that already has a VM with the OVA's target name now shows the conflict message instead of crashing the page.
+- With VM Import Controller, names that differ only in case are reported as a conflict, since the controller lowercases them.
+- Forklift plans are checked against the target name, not the source VM name.
+
+Thanks to @sulaimantok for the fix (PR #18).
+
+---
+
+## Release (v1.10.0)
 
 **The UI now verifies the Kubernetes API server certificate, and runs with a much narrower ClusterRole.**
 
