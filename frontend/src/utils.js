@@ -64,6 +64,14 @@ export const vmImportNameError = (name) => {
     return null;
 };
 
+// Name the VM will have in Harvester, or '' while nothing is selected.
+// Forklift takes the target name as given; VMIC lowercases the source name.
+export const destinationVmName = ({ engine, sourceType, ovaVmName, selectedVm, forkliftTargetName }) => {
+    if (engine === 'forklift') return forkliftTargetName || selectedVm?.name || '';
+    const sourceVmName = sourceType === 'ova' ? ovaVmName : selectedVm?.name;
+    return (sourceVmName || '').toLowerCase();
+};
+
 // Builds the VirtualMachineImport (VMIC) plan object from wizard state.
 // metadata.name is slugified (RFC-1123 object name); spec.virtualMachineName
 // is the RAW vCenter/OVA source name — VMIC locates the source VM by exact,

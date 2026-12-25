@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Plus, ChevronRight, Server, Folder, Cloud, HardDrive, ArrowRight, X, Loader, CheckCircle, Cpu, MemoryStick, Trash2, Edit, AlertTriangle, RefreshCw, List, Package, Info, ChevronUp, ChevronDown, Search, Play, Square, RotateCcw, Power, CheckCircle2, HelpCircle, XCircle, Network, Check, Palette, ExternalLink, Copy, Download, Upload, Boxes } from 'lucide-react';
-import { formatBytes, formatDate, formatDuration, slugify, buildVmicPlan, vmImportNameError } from './utils';
+import { formatBytes, formatDate, formatDuration, slugify, buildVmicPlan, vmImportNameError, destinationVmName } from './utils';
 
 const getNestedValue = (obj, path) => {
     return path.split('.').reduce((acc, part) => acc && acc[part], obj);
@@ -1738,7 +1738,6 @@ const CreatePlanWizard = ({ onCancel, onCreatePlan, capabilities, forkliftAvaila
     const [newNamespace, setNewNamespace] = useState('');
     const [namespaces, setNamespaces] = useState([]);
     const [existingVmNames, setExistingVmNames] = useState([]);
-    const [vmNameConflict, setVmNameConflict] = useState(false);
     const [ovaVmName, setOvaVmName] = useState('');
 
     // Updated state for mappings
@@ -1855,14 +1854,8 @@ const CreatePlanWizard = ({ onCancel, onCreatePlan, capabilities, forkliftAvaila
         fetchVmsInNamespace(targetNamespace);
     }, [targetNamespace]);
 
-    useEffect(() => {
-        const nameToCheck = sourceType === 'ova' ? ovaVmName : (selectedVm ? selectedVm.name : '');
-        if (nameToCheck && existingVmNames.includes(nameToCheck)) {
-            setVmNameConflict(true);
-        } else {
-            setVmNameConflict(false);
-        }
-    }, [selectedVm, ovaVmName, sourceType, existingVmNames]);
+    const targetVmName = destinationVmName({ engine, sourceType, ovaVmName, selectedVm, forkliftTargetName });
+    const vmNameConflict = existingVmNames.includes(targetVmName);
 
     // Auto-suggest RFC-1123 compliant target name for Forklift when VM name is non-compliant
     useEffect(() => {
@@ -2371,7 +2364,7 @@ const CreatePlanWizard = ({ onCancel, onCreatePlan, capabilities, forkliftAvaila
                                         className="mt-2 block w-full form-input"
                                     />
                                 )}
-                                {vmNameConflict && <p className="text-sm text-red-600 mt-1">A VM with the name "{selectedVm.name}" already exists in this namespace. Please choose a different namespace.</p>}
+                                {vmNameConflict && <p className="text-sm text-red-600 mt-1">A VM with the name "{targetVmName}" already exists in this namespace. Please choose a different namespace.</p>}
                             </div>
                             <div>
                                 <label className="block text-sm font-medium text-main">Target Storage Class</label>
