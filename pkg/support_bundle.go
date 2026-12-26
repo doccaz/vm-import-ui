@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	appVersion                 = "1.10.1"
+	appVersion                 = "1.10.2"
 	supportBundleSchemaVersion = "1"
 )
 
