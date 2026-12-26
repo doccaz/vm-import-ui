@@ -1,7 +1,7 @@
 // frontend/src/utils.test.js
 import fs from 'fs';
 import path from 'path';
-import { formatBytes, formatDate, formatDuration, slugify, buildVmicPlan, extractVms, vmImportNameError, destinationVmName } from './utils';
+import { formatBytes, formatDate, formatDuration, slugify, buildVmicPlan, extractVms, vmImportNameError, destinationVmName, suggestVmName } from './utils';
 
 describe('formatBytes', () => {
     test('returns "0 Bytes" for 0', () => {
@@ -170,6 +170,28 @@ describe('destinationVmName', () => {
         expect(destinationVmName({ engine: 'vmic', sourceType: 'vmware', selectedVm: null })).toBe('');
         expect(destinationVmName({ engine: 'forklift', sourceType: 'vmware', selectedVm: null, forkliftTargetName: '' })).toBe('');
         expect(destinationVmName({ engine: 'vmic', sourceType: 'ova', ovaVmName: '' })).toBe('');
+    });
+});
+
+describe('suggestVmName', () => {
+    test('returns the first free suffix', () => {
+        expect(suggestVmName('web-01', ['web-01'])).toBe('web-01-2');
+        expect(suggestVmName('web-01', ['web-01', 'web-01-2', 'web-01-4'])).toBe('web-01-3');
+    });
+
+    test('shortens the base so the result fits in 63 characters', () => {
+        const name = 'a'.repeat(63);
+        expect(suggestVmName(name, [name])).toBe(`${'a'.repeat(61)}-2`);
+        const taken = Array.from({ length: 8 }, (_, i) => `${'a'.repeat(61)}-${i + 2}`);
+        expect(suggestVmName(name, [name, ...taken])).toBe(`${'a'.repeat(60)}-10`);
+    });
+
+    test('does not leave a hyphen before the suffix when shortening', () => {
+        expect(suggestVmName(`${'a'.repeat(59)}--bb`, [])).toBe(`${'a'.repeat(59)}-2`);
+    });
+
+    test.each(['', 'web.01', 'web 01', 'Web-01', '-web', 'web-', 'a'.repeat(64)])('returns null for the invalid name "%s"', (name) => {
+        expect(suggestVmName(name, [])).toBeNull();
     });
 });
 

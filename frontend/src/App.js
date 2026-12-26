@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Plus, ChevronRight, Server, Folder, Cloud, HardDrive, ArrowRight, X, Loader, CheckCircle, Cpu, MemoryStick, Trash2, Edit, AlertTriangle, RefreshCw, List, Package, Info, ChevronUp, ChevronDown, Search, Play, Square, RotateCcw, Power, CheckCircle2, HelpCircle, XCircle, Network, Check, Palette, ExternalLink, Copy, Download, Upload, Boxes } from 'lucide-react';
-import { formatBytes, formatDate, formatDuration, slugify, buildVmicPlan, vmImportNameError, destinationVmName } from './utils';
+import { formatBytes, formatDate, formatDuration, slugify, buildVmicPlan, vmImportNameError, destinationVmName, suggestVmName } from './utils';
 
 const getNestedValue = (obj, path) => {
     return path.split('.').reduce((acc, part) => acc && acc[part], obj);
@@ -1721,6 +1721,8 @@ const VmDetailsPanel = ({ vm, onPowerOp, onRename, isOperating, onMacUpdate }) =
     );
 };
 
+const VM_LIST_TIMEOUT_MS = 15000;
+
 // --- UPDATED WIZARD COMPONENT ---
 const CreatePlanWizard = ({ onCancel, onCreatePlan, capabilities, forkliftAvailable, forkliftNamespace }) => {
     const [step, setStep] = useState(1);
@@ -1738,6 +1740,7 @@ const CreatePlanWizard = ({ onCancel, onCreatePlan, capabilities, forkliftAvaila
     const [newNamespace, setNewNamespace] = useState('');
     const [namespaces, setNamespaces] = useState([]);
     const [existingVmNames, setExistingVmNames] = useState([]);
+    const [vmListStatus, setVmListStatus] = useState('ready'); // 'loading', 'ready' or 'failed'
     const [ovaVmName, setOvaVmName] = useState('');
 
     // Updated state for mappings
@@ -1827,20 +1830,6 @@ const CreatePlanWizard = ({ onCancel, onCreatePlan, capabilities, forkliftAvaila
         fetch('/api/v1/harvester/storageclasses').then(res => res.json()).then(data => setStorageClasses(data.map(sc => sc.metadata.name)));
     };
 
-    const fetchVmsInNamespace = async (namespace) => {
-        if (!namespace) {
-            setExistingVmNames([]);
-            return;
-        }
-        try {
-            const response = await fetch(`/api/v1/harvester/virtualmachines/${namespace}`);
-            const data = await response.json();
-            setExistingVmNames(data.map(vm => vm.metadata.name));
-        } catch (err) {
-            console.error("Failed to fetch VMs in namespace:", err);
-        }
-    };
-
     useEffect(() => {
         fetchSources();
         fetchOvaSources();
@@ -1851,11 +1840,59 @@ const CreatePlanWizard = ({ onCancel, onCreatePlan, capabilities, forkliftAvaila
     }, [forkliftAvailable]);
 
     useEffect(() => {
-        fetchVmsInNamespace(targetNamespace);
+        setExistingVmNames([]);
+        // A namespace that does not exist yet has no VMs to compare against.
+        if (!targetNamespace || targetNamespace === 'create_new') {
+            setVmListStatus('ready');
+            return;
+        }
+        let ignore = false;
+        setVmListStatus('loading');
+        // A response that arrives after the timeout is still used.
+        const timer = setTimeout(() => setVmListStatus('failed'), VM_LIST_TIMEOUT_MS);
+        fetch(`/api/v1/harvester/virtualmachines/${targetNamespace}`)
+            .then(res => res.json())
+            .then(data => {
+                if (ignore) return;
+                setExistingVmNames(data.map(vm => vm.metadata.name));
+                setVmListStatus('ready');
+            })
+            .catch(err => {
+                if (ignore) return;
+                console.error("Failed to fetch VMs in namespace:", err);
+                setVmListStatus('failed');
+            })
+            .finally(() => clearTimeout(timer));
+        return () => {
+            ignore = true;
+            clearTimeout(timer);
+        };
     }, [targetNamespace]);
 
     const targetVmName = destinationVmName({ engine, sourceType, ovaVmName, selectedVm, forkliftTargetName });
     const vmNameConflict = existingVmNames.includes(targetVmName);
+    const sourceVmName = sourceType === 'ova' ? ovaVmName : selectedVm?.name;
+
+    // Forklift only has a target name when the source name is not RFC-1123 compliant.
+    const setVmName = engine === 'forklift' ? (forkliftTargetName && setForkliftTargetName) : (sourceType === 'ova' && setOvaVmName);
+    const suggestedVmName = vmNameConflict && setVmName ? suggestVmName(targetVmName, existingVmNames) : null;
+
+    let conflictAdvice = 'Go back to Configuration and choose a different namespace.';
+    if (step === 1) conflictAdvice = 'Choose a different namespace in the next step.';
+    if (step === 2) conflictAdvice = 'Choose a different namespace.';
+    if (!setVmName) conflictAdvice = `The name comes from the source VM. ${conflictAdvice}`;
+    if (suggestedVmName) conflictAdvice = `Try "${suggestedVmName}".`;
+
+    const vmNameNotice = (
+        <>
+            <div role="status">
+                {vmNameConflict && <p className="text-sm mt-2 p-2 bg-red-50 rounded border border-red-200 text-red-700">A VM named "{targetVmName}" already exists in namespace "{targetNamespace}". {conflictAdvice}</p>}
+                {vmListStatus === 'loading' && <p className="text-sm text-main mt-2">Checking existing VM names in namespace "{targetNamespace}"...</p>}
+                {vmListStatus === 'failed' && <p className="text-sm mt-2 p-2 bg-yellow-50 rounded border border-yellow-200 text-yellow-800">Could not load the VMs in namespace "{targetNamespace}", so the VM name was not checked. Make sure the name is not already in use before you create the plan.</p>}
+            </div>
+            {suggestedVmName && <button onClick={() => setVmName(suggestedVmName)} className="btn-secondary mt-2 px-3 py-2 rounded-md text-sm">Use this name</button>}
+        </>
+    );
 
     // Auto-suggest RFC-1123 compliant target name for Forklift when VM name is non-compliant
     useEffect(() => {
@@ -2364,7 +2401,7 @@ const CreatePlanWizard = ({ onCancel, onCreatePlan, capabilities, forkliftAvaila
                                         className="mt-2 block w-full form-input"
                                     />
                                 )}
-                                {vmNameConflict && <p className="text-sm text-red-600 mt-1">A VM with the name "{targetVmName}" already exists in this namespace. Please choose a different namespace.</p>}
+                                {vmNameNotice}
                             </div>
                             <div>
                                 <label className="block text-sm font-medium text-main">Target Storage Class</label>
@@ -2719,7 +2756,7 @@ const CreatePlanWizard = ({ onCancel, onCreatePlan, capabilities, forkliftAvaila
                         <div className="space-y-4 text-sm">
                             <div><strong>Engine:</strong> {engine === 'forklift' ? 'Forklift' : 'VM Import Controller'}</div>
                             <div><strong>Plan Name:</strong> {planName}</div>
-                            <div><strong>Destination VM Name:</strong> {sourceType === 'ova' ? ovaVmName : (engine === 'forklift' && forkliftTargetName ? `${forkliftTargetName} (original: ${selectedVm?.name})` : selectedVm?.name)}</div>
+                            <div><strong>Destination VM Name:</strong> {targetVmName}{targetVmName && targetVmName !== sourceVmName && ` (original: ${sourceVmName})`}</div>
                             {engine !== 'forklift' && vmImportNameError(sourceType === 'ova' ? ovaVmName : selectedVm?.name) && (
                                 <div className="p-2 bg-red-50 rounded border border-red-200 text-red-700 flex items-start">
                                     <AlertTriangle size={14} className="mr-2 mt-0.5 shrink-0" />
@@ -2816,6 +2853,7 @@ const CreatePlanWizard = ({ onCancel, onCreatePlan, capabilities, forkliftAvaila
             <Header title="Create Migration Plan" />
             <div className="bg-card p-6 shadow-md rounded-lg">
                 {renderStepContent()}
+                {step !== 2 && vmNameNotice}
             </div>
             <div className="mt-6 flex justify-between">
                 <button onClick={onCancel} className="btn-secondary">Cancel</button>
@@ -2841,13 +2879,13 @@ const CreatePlanWizard = ({ onCancel, onCreatePlan, capabilities, forkliftAvaila
                                 }
                                 setStep(s => s + 1);
                             }}
-                            disabled={vmNameConflict}
+                            disabled={step > 1 && vmNameConflict}
                             className="bg-blue-500 hover:bg-blue-600 text-white font-semibold py-2 px-4 rounded-md disabled:opacity-50"
                         >
                             Next
                         </button>
                     )}
-                    {step === 4 && <button onClick={handleSubmit} className="bg-green-500 hover:bg-green-600 text-white font-semibold py-2 px-4 rounded-md">Create Plan</button>}
+                    {step === 4 && <button onClick={handleSubmit} disabled={vmListStatus === 'loading' || vmNameConflict} className="bg-green-500 hover:bg-green-600 text-white font-semibold py-2 px-4 rounded-md disabled:opacity-50">Create Plan</button>}
                 </div>
             </div>
         </div>
