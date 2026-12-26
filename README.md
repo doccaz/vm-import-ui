@@ -356,7 +356,20 @@ cd frontend && npx react-scripts test --watchAll=false
 
 ---
 
-## Latest Release (v1.10.1)
+## Latest Release (v1.10.2)
+
+**The plan wizard checks the VM name before creating a plan, and suggests a free one.**
+
+- On a name conflict with an OVA import, or a Forklift plan with a target name, a **Use this name** button fills in the first free name.
+- **Create Plan** stays disabled while the VM list is loading or when the name is taken. If the list cannot be loaded, the wizard says the name was not checked.
+- The review step shows the name the VM will have in Harvester.
+- Changing the namespace no longer leaves a false conflict from the previous one.
+
+Thanks to @sulaimantok for the change (PR #20).
+
+---
+
+## Release (v1.10.1)
 
 **The plan wizard no longer goes blank when an OVA import reuses the name of an existing VM.**
 
