@@ -72,6 +72,16 @@ export const destinationVmName = ({ engine, sourceType, ovaVmName, selectedVm, f
     return (sourceVmName || '').toLowerCase();
 };
 
+// First free name with a "-2", "-3", ... suffix, or null if the name is not a valid DNS-1123 label.
+export const suggestVmName = (name, takenNames) => {
+    if (name.length > 63 || !/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(name)) return null;
+    for (let n = 2; ; n++) {
+        const suffix = `-${n}`;
+        const candidate = name.slice(0, 63 - suffix.length).replace(/-+$/, '') + suffix;
+        if (!takenNames.includes(candidate)) return candidate;
+    }
+};
+
 // Builds the VirtualMachineImport (VMIC) plan object from wizard state.
 // metadata.name is slugified (RFC-1123 object name); spec.virtualMachineName
 // is the RAW vCenter/OVA source name — VMIC locates the source VM by exact,
